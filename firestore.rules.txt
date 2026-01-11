@@ -1,0 +1,92 @@
+
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAdminOrSuperAdmin() {
+      return request.auth != null && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'super_admin'];
+    }
+
+    function isResourceOwner(resourceUserId) {
+      return request.auth != null && request.auth.uid == resourceUserId;
+    }
+    
+    function isDataOwner() {
+      return request.auth != null && request.resource.data.userId == request.auth.uid;
+    }
+
+    match /products/{productId} {
+      allow read: if true;
+      allow create, update, delete: if isAdminOrSuperAdmin();
+    }
+
+    match /categories/{categoryId} {
+      allow read: if true;
+      allow create, update, delete: if isAdminOrSuperAdmin();
+    }
+
+    match /siteConfiguration/main {
+      allow read: if true;
+      allow create, update: if isAdminOrSuperAdmin();
+    }
+
+    match /users/{userId} {
+      allow create: if isResourceOwner(userId); 
+      allow read: if isResourceOwner(userId) || isAdminOrSuperAdmin();
+      allow update: if (isResourceOwner(userId) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'updatedAt', 'emailVerifiedCustom', 'referralCode', 'referredByUserId', 'hasUsedWelcomeReferralDiscount', 'usedDiscountCodes']))
+                    || isAdminOrSuperAdmin();
+    }
+
+    match /discountCodes/{discountCodeId} {
+      // Server Actions using the Admin SDK will bypass these rules.
+      allow read: if true;
+      allow write: if isAdminOrSuperAdmin();
+    }
+
+    match /orders/{orderId} {
+      // ** FIX **: Allow create if user is authenticated and owns the data, OR if the user is a guest (unauthenticated).
+      allow create: if (request.auth != null && request.auth.uid == request.resource.data.userId) || request.auth == null;
+      allow read: if (request.auth != null && resource.data.userId == request.auth.uid) || isAdminOrSuperAdmin(); 
+      allow update, delete: if isAdminOrSuperAdmin();
+    }
+
+    match /manualOrders/{manualOrderId} {
+      allow read, write: if isAdminOrSuperAdmin();
+    }
+
+    match /manualStock/{stockId} {
+      allow read, write: if isAdminOrSuperAdmin();
+    }
+
+    match /userDiscountUsages/{usageId} {
+      // THIS COLLECTION IS NO LONGER USED. New model stores usage on user document.
+      // Rules are kept for legacy data but can be removed later.
+      allow read: if isDataOwner() || isAdminOrSuperAdmin();
+      allow write: if isAdminOrSuperAdmin();
+    }
+
+    match /reviews/{reviewId} {
+      allow create: if isDataOwner(); 
+      allow read: if resource.data.isApproved == true || isAdminOrSuperAdmin();
+      allow update, delete: if isAdminOrSuperAdmin();
+    }
+
+    match /mail/{mailId} {
+      allow create: if request.auth != null; 
+      allow read, update, delete: if isAdminOrSuperAdmin();
+    }
+
+    match /emailVerificationCodes/{codeId} {
+      allow create: if isDataOwner()
+                      && request.resource.data.email is string
+                      && request.resource.data.code is string
+                      && request.resource.data.code.matches("^\\d{6}$") 
+                      && request.resource.data.createdAt is timestamp
+                      && request.resource.data.expiresAt is timestamp
+                      && request.resource.data.expiresAt > request.resource.data.createdAt;
+      allow read, delete: if isDataOwner();
+      allow update: if false; 
+    }
+  }
+}

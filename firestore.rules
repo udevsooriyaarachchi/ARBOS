@@ -1,0 +1,87 @@
+
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Function to check if the user document exists and has a specific role
+    function hasRole(roleName) {
+      let userDocPath = /databases/$(database)/documents/users/$(request.auth.uid);
+      return isAuthenticated() &&
+             exists(userDocPath) &&
+             (get(userDocPath).data.role == roleName);
+    }
+
+    function isSuperAdmin() {
+      return hasRole('super_admin');
+    }
+
+    function isAdmin() {
+      // Admins are users with 'admin' role OR 'super_admin' role
+      return hasRole('admin') || isSuperAdmin();
+    }
+
+    // Users Collection
+    // - Anyone can create (sign up) their own user document.
+    // - Authenticated users can read their own document. Super admins can read any.
+    // - Authenticated users can update their own name. Super admins can update any user's role.
+    // - Deleting users is restricted to super admins (not common from client).
+    match /users/{userId} {
+      allow read: if isAuthenticated() && (isOwner(userId) || isSuperAdmin());
+      allow create: if isAuthenticated() && isOwner(userId) && request.resource.data.uid == request.auth.uid;
+      allow update: if isAuthenticated() &&
+                       (
+                         (isOwner(userId) && request.resource.data.keys().hasOnly(['name', 'updatedAt'])) || // User can update their own name
+                         (isSuperAdmin() && request.resource.data.keys().hasOnly(['role', 'updatedAt'])) // Super admin can update role
+                       );
+      allow delete: if isSuperAdmin(); // Only super_admins can delete user documents
+    }
+
+    // Categories Collection
+    // - Public read access.
+    // - Only admins/super_admins can create, update, delete categories.
+    match /categories/{categoryId} {
+      allow read: if true;
+      allow write: if isAdmin(); // create, update, delete
+    }
+
+    // Products Collection
+    // - Public read access.
+    // - Only admins/super_admins can create, update, delete products.
+    match /products/{productId} {
+      allow read: if true;
+      allow write: if isAdmin(); // create, update, delete
+    }
+
+    // Orders Collection
+    // - Authenticated users can create their own orders.
+    // - Authenticated users can read their own orders. Admins/super_admins can read all orders.
+    // - Only admins/super_admins can update orders (e.g., status).
+    // - Deleting orders is restricted.
+    match /orders/{orderId} {
+      allow read: if isAuthenticated() && (isOwner(resource.data.userId) || isAdmin());
+      allow create: if isAuthenticated() && isOwner(request.resource.data.userId);
+      allow update: if isAdmin(); // Admins can update order status, etc.
+      allow delete: if false; // Generally, orders are not deleted.
+    }
+
+    // Site Configuration Collection
+    // - Document ID should always be 'main'.
+    // - Public read access for the 'main' config document.
+    // - Only admins/super_admins can write (create/update) the 'main' config document.
+    match /siteConfiguration/{configId} {
+      allow read: if true;
+      // Ensure only the 'main' document can be written to, and by admins.
+      allow write: if configId == 'main' && isAdmin();
+    }
+  }
+}

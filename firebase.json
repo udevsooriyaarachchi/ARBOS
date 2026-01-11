@@ -1,0 +1,26 @@
+{
+  "firestore": {
+    "rules": "firestore.rules.txt",
+    "indexes": "firestore.indexes.json"
+  },
+  "storage": {
+    "rules": "storage.rules"
+  },
+  "hosting": {
+    "source": ".",
+    "ignore": [
+      "firebase.json",
+      ".firebaserc",
+      ".vscode",
+      ".git",
+      ".gitignore",
+      "node_modules",
+      "**/node_modules/**",
+      "src/ai/dev.ts"
+    ],
+    "frameworksBackend": {
+      "region": "us-central1",
+      "maxInstances": 1
+    }
+  }
+}

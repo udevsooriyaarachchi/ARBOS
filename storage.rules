@@ -1,0 +1,51 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    
+    // Helper function to check if a user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Helper function to check if the user is an admin or super_admin
+    function isAdminOrSuperAdmin() {
+      // This requires a read from Firestore to check the user's role.
+      // Ensure your Firestore rules allow admins to read the /users/{userId} document.
+      return isAuthenticated() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'super_admin'];
+    }
+
+    // Default deny all reads and writes
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    // Allow public read access to all files in these folders
+    match /category-images/{allPaths=**} {
+      allow read: if true;
+    }
+    match /product-images/{allPaths=**} {
+      allow read: if true;
+    }
+    match /hero-banners/{allPaths=**} {
+      allow read: if true;
+    }
+    match /collection-videos/{allPaths=**} {
+      allow read: if true;
+    }
+
+    // Allow authenticated admins/super_admins to write to specific folders
+    match /category-images/{fileName} {
+      allow write: if isAdminOrSuperAdmin();
+    }
+    match /product-images/{fileName} {
+      allow write: if isAdminOrSuperAdmin();
+    }
+    match /hero-banners/{fileName} {
+      allow write: if isAdminOrSuperAdmin();
+    }
+    match /collection-videos/{fileName} {
+      allow write: if isAdminOrSuperAdmin();
+    }
+  }
+}
